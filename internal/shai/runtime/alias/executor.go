@@ -68,6 +68,12 @@ func (e *Executor) Run(ctx context.Context, entry *Entry, args []string, streams
 	cmd.Stdout = writerOrDiscard(streams.Stdout)
 	cmd.Stderr = writerOrDiscard(streams.Stderr)
 
+	if err := cmd.Start(); err != nil {
+		return RunResult{}, err
+	}
+
+	// Start the group-kill watcher only after Start has returned: it reads
+	// cmd.Process, which Start writes.
 	exited := make(chan struct{})
 	go func() {
 		<-execCtx.Done()
@@ -76,17 +82,10 @@ func (e *Executor) Run(ctx context.Context, entry *Entry, args []string, streams
 			return
 		default:
 		}
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-			time.Sleep(250 * time.Millisecond)
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		time.Sleep(250 * time.Millisecond)
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}()
-
-	if err := cmd.Start(); err != nil {
-		close(exited)
-		return RunResult{}, err
-	}
 	waitErr := cmd.Wait()
 	close(exited)
 
